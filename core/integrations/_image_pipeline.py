@@ -838,7 +838,7 @@ class ImageGenPipeline:
                         meshy = MeshyClient()
                     rig_task_id = meshy.create_rigging_task(meshy_task_id)
                     logger.info("Meshy rigging task created: %s", rig_task_id)
-                    rig_task = meshy.poll_rigging_task(rig_task_id)
+                    rig_task = meshy.poll_task(rig_task_id)
 
                     # Download rigged model
                     rigged_bytes = meshy.download_rigged_model(rig_task, fmt="glb")
@@ -884,7 +884,7 @@ class ImageGenPipeline:
                             glb_for_rig.name,
                         )
                         rig_task_id = meshy.create_rigging_task_from_glb(glb_for_rig.read_bytes())
-                        meshy.poll_rigging_task(rig_task_id)
+                        meshy.poll_task(rig_task_id)
                     except Exception as exc:
                         result.errors.append(f"animations: rigging from GLB failed: {exc}")
                         rig_task_id = None
@@ -917,7 +917,7 @@ class ImageGenPipeline:
                             anim_name,
                             anim_task_id,
                         )
-                        anim_task = meshy.poll_animation_task(anim_task_id)
+                        anim_task = meshy.poll_task(anim_task_id)
                         if not _download_armature_animation(anim_task, anim_path):
                             raise RuntimeError(f"All download methods failed for {anim_path.name}")
                         result.animation_paths[anim_name] = anim_path

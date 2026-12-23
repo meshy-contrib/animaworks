@@ -41,7 +41,7 @@ description: >-
 2. **bustup** — 用 Flux Kontext（fal）生成半身像。**表情名**仅 `core.schemas.VALID_EMOTIONS`（`neutral`, `smile`, `laugh`, `troubled`, `surprised`, `thinking`, `embarrassed`）有效。默认生成上述全部。`neutral` 参照全身，其他尽可能参照中立半身像（如果没有则回退到全身）。写实/动漫使用不同的提示词与引导（`prompts.py`）。
 3. **icon** — 参照中立半身像，用 Flux Kontext 生成正方形图标。成功时，尝试用 `persist_anima_icon_path_template()` 更新图标路径模板（即使失败也继续处理）。
 4. **chibi** — 参照全身，用 Flux Kontext 生成Q版角色图片。
-5. **3d** — 用 Meshy Image-to-3D（默认 `ai_model`：`meshy-6`）从 chibi 生成 `avatar_chibi.glb`。
+5. **3d** — 用 Meshy Image-to-3D（默认 `ai_model`：`latest`）从 chibi 生成 `avatar_chibi.glb`。
 6. **rigging** — 在流水线内，**从紧邻的 Image-to-3D 的 `task_id` 开始**，用 `create_rigging_task` 进行绑定（经由 `input_task_id`）。保存绑定后的 GLB 后 `optimize_glb`，附带的步行等用 `download_rigging_animations` 转为 `anim_*.glb`（如可能则 `strip_mesh_from_glb`）。**单独工具** `generate_rigged_model` / `generate_animations` 的 `dispatch` 侧，是将现有 GLB 转为 data URI 后 POST 到 `MESHY_RIGGING_URL` 的路径（注意与流水线6的输入路径不同）。
 7. **animations** — 如果未传入 `animations` 参数，则用 `_DEFAULT_ANIMATIONS`（`idle`, `sitting`, `waving`, `talking` 与 Meshy 动作 ID）。如果在同一次执行中未进行绑定，则先从现有 `avatar_chibi.glb` 用 `create_rigging_task_from_glb` 重新获取 `rig_task_id`，然后再生成附加动画。
 

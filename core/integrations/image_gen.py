@@ -49,11 +49,9 @@ from core.integrations._image_clients import (
     _DEFAULT_ANIMATIONS,
     _EXPRESSION_GUIDANCE,
     _EXPRESSION_PROMPTS,
-    _HTTP_TIMEOUT,
     _REALISTIC_CHAT_ICON_PROMPT,
     EXECUTION_PROFILE,
     FAL_FLUX_PRO_SUBMIT_URL,
-    MESHY_RIGGING_URL,
     NOVELAI_API_URL,
     NOVELAI_ENCODE_URL,
     NOVELAI_MODEL,
@@ -63,7 +61,7 @@ from core.integrations._image_clients import (
     LocalDiffusersClient,
     MeshyClient,
     NovelAIClient,
-    _image_to_data_uri,
+    _image_to_data_uri,  # noqa: F401 — compatibility re-export
     _retry,
     codex_available,
 )
@@ -330,7 +328,7 @@ def _dispatch_3d_model(args: dict[str, Any]) -> Any:
     client = MeshyClient()
     task_id = client.create_task(
         chibi_path.read_bytes(),
-        ai_model=args.get("ai_model", "meshy-6"),
+        ai_model=args.get("ai_model", "latest"),
         target_polycount=args.get("target_polycount", 30000),
     )
     task = client.poll_task(task_id)
@@ -341,25 +339,16 @@ def _dispatch_3d_model(args: dict[str, Any]) -> Any:
 
 
 def _dispatch_rigged_model(args: dict[str, Any]) -> Any:
-    import httpx as _httpx
-
     anima_dir = Path(args.pop("anima_dir", ""))
     assets_dir = anima_dir / "assets"
     glb_path = assets_dir / "avatar_chibi.glb"
     if not glb_path.exists():
         return {"error": "No 3D model found for rigging"}
     client = MeshyClient()
-    data_uri = _image_to_data_uri(glb_path.read_bytes(), mime="model/gltf-binary")
-    body = {"model_url": data_uri, "height_meters": args.get("height_meters", 1.0)}
-    response = _httpx.post(
-        MESHY_RIGGING_URL,
-        json=body,
-        headers=client._headers(),
-        timeout=_HTTP_TIMEOUT,
+    rig_task_id = client.create_rigging_task_from_glb(
+        glb_path.read_bytes(), height_meters=args.get("height_meters", 1.0)
     )
-    response.raise_for_status()
-    rig_task_id = response.json()["result"]
-    rig_task = client.poll_rigging_task(rig_task_id)
+    rig_task = client.poll_task(rig_task_id)
     rigged = client.download_rigged_model(rig_task, fmt="glb")
     rigged_path = assets_dir / "avatar_chibi_rigged.glb"
     rigged_path.write_bytes(rigged)
@@ -373,29 +362,19 @@ def _dispatch_rigged_model(args: dict[str, Any]) -> Any:
 
 
 def _dispatch_animations(args: dict[str, Any]) -> Any:
-    import httpx as _httpx
-
     anima_dir = Path(args.pop("anima_dir", ""))
     assets_dir = anima_dir / "assets"
     glb_path = assets_dir / "avatar_chibi.glb"
     if not glb_path.exists():
         return {"error": "No 3D model found for animation"}
     client = MeshyClient()
-    data_uri = _image_to_data_uri(glb_path.read_bytes(), mime="model/gltf-binary")
-    response = _httpx.post(
-        MESHY_RIGGING_URL,
-        json={"model_url": data_uri, "height_meters": 1.0},
-        headers=client._headers(),
-        timeout=_HTTP_TIMEOUT,
-    )
-    response.raise_for_status()
-    rig_task_id = response.json()["result"]
-    client.poll_rigging_task(rig_task_id)
+    rig_task_id = client.create_rigging_task_from_glb(glb_path.read_bytes())
+    client.poll_task(rig_task_id)
     animation_map = args.get("animations") or _DEFAULT_ANIMATIONS
     animation_results: dict[str, str] = {}
     for animation_name, action_id in animation_map.items():
         animation_task_id = client.create_animation_task(rig_task_id, action_id)
-        animation_task = client.poll_animation_task(animation_task_id)
+        animation_task = client.poll_task(animation_task_id)
         animation_bytes = client.download_animation(animation_task, fmt="glb")
         animation_path = assets_dir / f"anim_{animation_name}.glb"
         animation_path.write_bytes(animation_bytes)

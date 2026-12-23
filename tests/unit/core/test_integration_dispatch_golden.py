@@ -951,10 +951,10 @@ def test_image_dispatch_3d_model_golden(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     result = image_gen.dispatch(
         "generate_3d_model",
-        {"anima_dir": str(anima_dir), "ai_model": "meshy-5", "target_polycount": 1234},
+        {"anima_dir": str(anima_dir), "ai_model": "meshy-7.1", "target_polycount": 1234},
     )
 
-    client.create_task.assert_called_once_with(b"chibi", ai_model="meshy-5", target_polycount=1234)
+    client.create_task.assert_called_once_with(b"chibi", ai_model="meshy-7.1", target_polycount=1234)
     client.poll_task.assert_called_once_with("task-1")
     client.download_model.assert_called_once_with({"status": "done"}, fmt="glb")
     assert result == {"path": str(assets_dir / "avatar_chibi.glb"), "size": 3, "task_id": "task-1"}
@@ -966,26 +966,16 @@ def test_image_dispatch_rigged_model_golden(monkeypatch: pytest.MonkeyPatch, tmp
     assets_dir.mkdir(parents=True)
     (assets_dir / "avatar_chibi.glb").write_bytes(b"model")
     client = MagicMock()
-    client._headers.return_value = {"Authorization": "Bearer test"}
-    client.poll_rigging_task.return_value = {"id": "rig-task"}
+    client.create_rigging_task_from_glb.return_value = "rig-task-id"
+    client.poll_task.return_value = {"id": "rig-task"}
     client.download_rigged_model.return_value = b"rigged"
     client.download_rigging_animations.return_value = {"walk": b"walk"}
     monkeypatch.setattr(image_gen, "MeshyClient", MagicMock(return_value=client))
-    monkeypatch.setattr(image_gen, "_image_to_data_uri", lambda data, mime: f"data:{mime}:{data.decode()}")
-    response = MagicMock()
-    response.json.return_value = {"result": "rig-task-id"}
-    post = MagicMock(return_value=response)
-    monkeypatch.setattr(image_gen.httpx, "post", post)
 
     result = image_gen.dispatch("generate_rigged_model", {"anima_dir": str(anima_dir), "height_meters": 1.7})
 
-    post.assert_called_once_with(
-        image_gen.MESHY_RIGGING_URL,
-        json={"model_url": "data:model/gltf-binary:model", "height_meters": 1.7},
-        headers={"Authorization": "Bearer test"},
-        timeout=image_gen._HTTP_TIMEOUT,
-    )
-    client.poll_rigging_task.assert_called_once_with("rig-task-id")
+    client.create_rigging_task_from_glb.assert_called_once_with(b"model", height_meters=1.7)
+    client.poll_task.assert_called_once_with("rig-task-id")
     client.download_rigged_model.assert_called_once_with({"id": "rig-task"}, fmt="glb")
     client.download_rigging_animations.assert_called_once_with({"id": "rig-task"})
     assert result == {
@@ -1001,25 +991,20 @@ def test_image_dispatch_animations_golden(monkeypatch: pytest.MonkeyPatch, tmp_p
     assets_dir.mkdir(parents=True)
     (assets_dir / "avatar_chibi.glb").write_bytes(b"model")
     client = MagicMock()
-    client._headers.return_value = {"Authorization": "Bearer test"}
+    client.create_rigging_task_from_glb.return_value = "rig-task-id"
     client.create_animation_task.return_value = "anim-task"
-    client.poll_animation_task.return_value = {"id": "anim-task"}
+    client.poll_task.side_effect = [{"id": "rig-task-id"}, {"id": "anim-task"}]
     client.download_animation.return_value = b"animation"
     monkeypatch.setattr(image_gen, "MeshyClient", MagicMock(return_value=client))
-    monkeypatch.setattr(image_gen, "_image_to_data_uri", lambda data, mime: f"data:{mime}:{data.decode()}")
-    response = MagicMock()
-    response.json.return_value = {"result": "rig-task-id"}
-    post = MagicMock(return_value=response)
-    monkeypatch.setattr(image_gen.httpx, "post", post)
 
     result = image_gen.dispatch(
         "generate_animations",
         {"anima_dir": str(anima_dir), "animations": {"idle": "action-id"}},
     )
 
-    client.poll_rigging_task.assert_called_once_with("rig-task-id")
+    client.create_rigging_task_from_glb.assert_called_once_with(b"model")
     client.create_animation_task.assert_called_once_with("rig-task-id", "action-id")
-    client.poll_animation_task.assert_called_once_with("anim-task")
+    assert [entry.args for entry in client.poll_task.call_args_list] == [("rig-task-id",), ("anim-task",)]
     client.download_animation.assert_called_once_with({"id": "anim-task"}, fmt="glb")
     assert result == {
         "animations": {"idle": str(assets_dir / "anim_idle.glb")},

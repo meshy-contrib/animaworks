@@ -40,7 +40,7 @@ description: >-
 2. **bustup** — Flux Kontext（fal）でバストアップ。**表情名**は `core.schemas.VALID_EMOTIONS`（`neutral`, `smile`, `laugh`, `troubled`, `surprised`, `thinking`, `embarrassed`）のみ有効。デフォルトでは上記すべてを生成。`neutral` は全身参照から、その他は可能なら中立バストを参照（無ければ全身にフォールバック）。リアル/アニメで別プロンプト・ガイダンス（`prompts.py`）。
 3. **icon** — 中立バストを参照に Flux Kontext で正方形アイコン。成功時、`persist_anima_icon_path_template()` でアイコンパステンプレを更新しようとする（失敗しても処理は継続）。
 4. **chibi** — 全身を参照に Flux Kontext でちびキャラ画像。
-5. **3d** — Meshy Image-to-3D（デフォルト `ai_model`: `meshy-6`）で chibi から `avatar_chibi.glb`。
+5. **3d** — Meshy Image-to-3D（デフォルト `ai_model`: `latest`）で chibi から `avatar_chibi.glb`。
 6. **rigging** — パイプライン内では **直前の Image-to-3D の `task_id` から** `create_rigging_task` でリギング（`input_task_id` 経由）。リグ済み GLB 保存後 `optimize_glb`、付属の歩行などは `download_rigging_animations` で `anim_*.glb` 化（可能なら `strip_mesh_from_glb`）。**単体ツール** `generate_rigged_model` / `generate_animations` の `dispatch` 側は、既存 GLB を data URI にして `MESHY_RIGGING_URL` へ POST する経路（パイプライン6と入力経路が異なる点に注意）。
 7. **animations** — `animations` 引数が渡されなければ `_DEFAULT_ANIMATIONS`（`idle`, `sitting`, `waving`, `talking` と Meshy アクション ID）。同一実行でリギングしていない場合、既存の `avatar_chibi.glb` から `create_rigging_task_from_glb` で `rig_task_id` を取り直してから追加アニメを生成する。
 

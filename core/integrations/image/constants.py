@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from importlib.metadata import PackageNotFoundError, version
+
 import httpx
 
 # ── Execution Profile ─────────────────────────────────────
@@ -33,12 +35,14 @@ NOVELAI_MODEL = "nai-diffusion-4-5-full"
 FAL_KONTEXT_SUBMIT_URL = "https://queue.fal.run/fal-ai/flux-pro/kontext"
 FAL_FLUX_PRO_SUBMIT_URL = "https://queue.fal.run/fal-ai/flux-pro/v1.1"
 
-MESHY_IMAGE_TO_3D_URL = "https://api.meshy.ai/openapi/v1/image-to-3d"
-MESHY_TASK_URL_TPL = "https://api.meshy.ai/openapi/v1/image-to-3d/{task_id}"
-MESHY_RIGGING_URL = "https://api.meshy.ai/openapi/v1/rigging"
-MESHY_RIGGING_TASK_TPL = "https://api.meshy.ai/openapi/v1/rigging/{task_id}"
-MESHY_ANIMATION_URL = "https://api.meshy.ai/openapi/v1/animations"
-MESHY_ANIMATION_TASK_TPL = "https://api.meshy.ai/openapi/v1/animations/{task_id}"
+MESHY_IMAGE_TO_3D_URL = "https://api.meshy.ai/openapi/v2/image-to-3d"
+MESHY_TASK_URL_TPL = "https://api.meshy.ai/openapi/v2/tasks/{task_id}"
+MESHY_RIGGING_URL = "https://api.meshy.ai/openapi/v2/rigging"
+MESHY_ANIMATION_URL = "https://api.meshy.ai/openapi/v2/animations"
+try:
+    MESHY_USER_AGENT = f"animaworks/{version('animaworks')}"
+except PackageNotFoundError:
+    MESHY_USER_AGENT = "animaworks/unknown"
 
 # ── Timeouts & Retry ───────────────────────────────────────
 

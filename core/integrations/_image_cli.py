@@ -15,20 +15,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from core.integrations._comm_cli import cli_main_safely
 from core.integrations._image_clients import (
     _BUSTUP_PROMPT,
     _CHIBI_PROMPT,
     _DEFAULT_ANIMATIONS,
-    _HTTP_TIMEOUT,
-    MESHY_RIGGING_URL,
     FluxKontextClient,
     MeshyClient,
     NovelAIClient,
-    _image_to_data_uri,
-    _retry,
 )
 from core.integrations._image_pipeline import ImageGenPipeline
 
@@ -115,7 +109,7 @@ def cli_main(argv: list[str] | None = None) -> None:
     p_3d = sub.add_parser("3d", help="Generate 3D model from image")
     p_3d.add_argument("image", help="Path to input image")
     p_3d.add_argument("-o", "--output", default="avatar_chibi.glb")
-    p_3d.add_argument("--ai-model", default="meshy-6")
+    p_3d.add_argument("--ai-model", default="latest")
     p_3d.add_argument("--polycount", type=int, default=30000)
     p_3d.add_argument("-j", "--json", action="store_true")
 
@@ -273,28 +267,10 @@ def cli_main(argv: list[str] | None = None) -> None:
 
     elif args.command == "rigging":
         model_bytes = Path(args.model).read_bytes()
-        data_uri = _image_to_data_uri(model_bytes, mime="model/gltf-binary")
         client = MeshyClient()
-
-        # Submit rigging with model_url (data URI)
-        body: dict[str, Any] = {
-            "model_url": data_uri,
-            "height_meters": args.height,
-        }
-
-        def _rig_call() -> str:
-            resp = httpx.post(
-                MESHY_RIGGING_URL,
-                json=body,
-                headers=client._headers(),
-                timeout=_HTTP_TIMEOUT,
-            )
-            resp.raise_for_status()
-            return resp.json()["result"]
-
-        rig_task_id = _retry(_rig_call, max_retries=1, delay=10.0)
+        rig_task_id = client.create_rigging_task_from_glb(model_bytes, height_meters=args.height)
         print(f"Rigging task: {rig_task_id}", file=sys.stderr)
-        rig_task = client.poll_rigging_task(rig_task_id)
+        rig_task = client.poll_task(rig_task_id)
 
         out_dir = Path(args.output_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -323,28 +299,10 @@ def cli_main(argv: list[str] | None = None) -> None:
 
     elif args.command == "animations":
         model_bytes = Path(args.model).read_bytes()
-        data_uri = _image_to_data_uri(model_bytes, mime="model/gltf-binary")
         client = MeshyClient()
-
-        # First rig the model
-        rig_body: dict[str, Any] = {
-            "model_url": data_uri,
-            "height_meters": args.height,
-        }
-
-        def _rig_call2() -> str:
-            resp = httpx.post(
-                MESHY_RIGGING_URL,
-                json=rig_body,
-                headers=client._headers(),
-                timeout=_HTTP_TIMEOUT,
-            )
-            resp.raise_for_status()
-            return resp.json()["result"]
-
-        rig_task_id = _retry(_rig_call2, max_retries=1, delay=10.0)
+        rig_task_id = client.create_rigging_task_from_glb(model_bytes, height_meters=args.height)
         print(f"Rigging task: {rig_task_id}", file=sys.stderr)
-        client.poll_rigging_task(rig_task_id)
+        client.poll_task(rig_task_id)
 
         # Determine animations to generate
         anim_map = _DEFAULT_ANIMATIONS.copy()
@@ -358,7 +316,7 @@ def cli_main(argv: list[str] | None = None) -> None:
         for name, action_id in anim_map.items():
             print(f"Generating '{name}' (action_id={action_id}) …", file=sys.stderr)
             anim_task_id = client.create_animation_task(rig_task_id, action_id)
-            anim_task = client.poll_animation_task(anim_task_id)
+            anim_task = client.poll_task(anim_task_id)
             anim_bytes = client.download_animation(anim_task, fmt="glb")
             anim_path = out_dir / f"anim_{name}.glb"
             anim_path.write_bytes(anim_bytes)

@@ -41,7 +41,7 @@ description: >-
 2. **bustup** — Flux Kontext(fal)로 버스트업. **표정 이름**은 `core.schemas.VALID_EMOTIONS`(`neutral`, `smile`, `laugh`, `troubled`, `surprised`, `thinking`, `embarrassed`)만 유효. 기본적으로 위 전체를 생성. `neutral`은 전신 참조에서, 그 외는 가능하면 중립 버스트를 참조(없으면 전신으로 폴백). 리얼/애니메이션에서 별도 프롬프트·가이던스(`prompts.py`).
 3. **icon** — 중립 버스트를 참조하여 Flux Kontext로 정사각형 아이콘. 성공 시 `persist_anima_icon_path_template()`로 아이콘 패스 템플릿을 업데이트하려고 시도(실패해도 처리는 계속).
 4. **chibi** — 전신을 참조하여 Flux Kontext로 치비 캐릭터 이미지.
-5. **3d** — Meshy Image-to-3D(기본 `ai_model`: `meshy-6`)로 chibi에서 `avatar_chibi.glb`.
+5. **3d** — Meshy Image-to-3D(기본 `ai_model`: `latest`)로 chibi에서 `avatar_chibi.glb`.
 6. **rigging** — 파이프라인 내에서는 **직전 Image-to-3D의 `task_id`에서** `create_rigging_task`로 리깅(`input_task_id` 경유). 리그 완료 GLB 저장 후 `optimize_glb`, 부속 보행 등은 `download_rigging_animations`로 `anim_*.glb`화(가능하면 `strip_mesh_from_glb`). **단독 도구** `generate_rigged_model` / `generate_animations`의 `dispatch` 쪽은 기존 GLB를 data URI로 만들어 `MESHY_RIGGING_URL`로 POST하는 경로(파이프라인 6과 입력 경로가 다르다는 점에 주의).
 7. **animations** — `animations` 인수가 전달되지 않으면 `_DEFAULT_ANIMATIONS`(`idle`, `sitting`, `waving`, `talking` 및 Meshy 액션 ID). 동일 실행에서 리깅하지 않은 경우, 기존 `avatar_chibi.glb`에서 `create_rigging_task_from_glb`로 `rig_task_id`을 다시 가져온 후 추가 애니메이션을 생성한다.
 

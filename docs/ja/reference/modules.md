@@ -1,5 +1,5 @@
 <!-- 自動生成ファイル・編集禁止。再生成: uv run python scripts/gen_reference.py modules -->
-<!-- generator: gen_reference/1  kind: modules  source-sha256: eeccec7d1c27037fbfca433b84346ea69cb24b8fccbb7f592e27e7b96f22a8a4 -->
+<!-- generator: gen_reference/1  kind: modules  source-sha256: b53c781c5b89cf28c1fd5dda9ed0472e036b2c9636656d535982eca9d01888b7 -->
 
 # モジュール一覧
 
@@ -478,9 +478,9 @@ Slack、Discord、Chatwork の共通送信クライアントとトークン解�
 | `core.integrations._discord_cli（非公開）` | 297 | Standalone CLI entry point for Discord tools. |
 | `core.integrations._discord_markdown（非公開）` | 138 | Discord markup helpers: plain-text cleanup and length limits. |
 | `core.integrations._google_auth（非公開）` | 240 | Shared OAuth2 credential handling for Google integrations. |
-| `core.integrations._image_clients（非公開）` | 93 | API clients and shared constants for image/3D generation. |
-| `core.integrations._image_cli（非公開）` | 371 | CLI entry point for ``animaworks-tool image_gen``. |
-| `core.integrations._image_glb（非公開）` | 473 | GLB/FBX asset conversion, optimisation, and compression. |
+| `core.integrations._image_clients（非公開）` | 89 | API clients and shared constants for image/3D generation. |
+| `core.integrations._image_cli（非公開）` | 329 | CLI entry point for ``animaworks-tool image_gen``. |
+| `core.integrations._image_glb（非公開）` | 474 | GLB/FBX asset conversion, optimisation, and compression. |
 | `core.integrations._image_pipeline（非公開）` | 939 | ImageGenPipeline – orchestrates the full character asset generation. |
 | `core.integrations._image_pixel（非公開）` | 624 | Generate a Pixel Workspace character sheet from an approved base sheet. |
 | `core.integrations._image_schemas（非公開）` | 42 | Tool schemas and CLI guide for image generation. |
@@ -504,14 +504,14 @@ Slack、Discord、Chatwork の共通送信クライアントとトークン解�
 | `core.integrations.google_sheets` | 470 | — |
 | `core.integrations.google_tasks` | 445 | AnimaWorks Google Tasks tool -- Google Tasks API access. |
 | `core.integrations.image.codex` | 370 | Codex CLI image generation client (image_gen tool via local codex). |
-| `core.integrations.image.constants` | 57 | URL constants, timeouts, and execution profiles for image/3D generation. |
+| `core.integrations.image.constants` | 61 | URL constants, timeouts, and execution profiles for image/3D generation. |
 | `core.integrations.image.diffusers_local` | 905 | Local Diffusers-backed image generation helpers. |
 | `core.integrations.image.fal` | 243 | Fal.ai Flux Kontext and Flux Pro text-to-image API clients. |
-| `core.integrations.image.meshy` | 311 | Meshy Image-to-3D, Rigging, and Animation API client. |
+| `core.integrations.image.meshy` | 240 | Meshy Image-to-3D, Rigging, and Animation API client. |
 | `core.integrations.image.novelai` | 193 | NovelAI V4.5 API client for anime full-body image generation. |
 | `core.integrations.image.prompts` | 279 | Prompt constants for bustup, chibi, and expression variants. |
 | `core.integrations.image.utils` | 169 | Shared utilities for image/3D generation clients. |
-| `core.integrations.image_gen` | 420 | Character image & 3-D model generation tool for AnimaWorks. |
+| `core.integrations.image_gen` | 399 | Character image & 3-D model generation tool for AnimaWorks. |
 | `core.integrations.local_llm` | 552 | AnimaWorks local LLM tool -- Ollama API client. |
 | `core.integrations.meeting` | 130 | Tools for an Anima attending a meeting through its bridge page: the board, the chat, leaving. |
 | `core.integrations.notion` | 862 | Notion integration for AnimaWorks. |
@@ -526,7 +526,7 @@ Slack、Discord、Chatwork の共通送信クライアントとトークン解�
 
 | モジュール | 行数 | docstring 1行目 |
 |---|---:|---|
-| `core.integrations.image` | 85 | Image and 3D generation API clients and shared constants. |
+| `core.integrations.image` | 81 | Image and 3D generation API clients and shared constants. |
 
 ## `core.lifecycle`
 

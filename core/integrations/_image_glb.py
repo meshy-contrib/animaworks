@@ -17,6 +17,7 @@ import httpx
 
 from core.integrations._base import logger
 from core.integrations._image_clients import _DOWNLOAD_TIMEOUT
+from core.integrations.image.constants import MESHY_USER_AGENT
 
 __all__ = [
     "_run_gltf_transform",
@@ -269,8 +270,8 @@ def _download_armature_animation(
     """
     import tempfile
 
-    result = task.get("result", {})
-    armature_url = result.get("processed_armature_fbx_url")
+    output = task.get("output") or {}
+    armature_url = output.get("processed_armature_fbx_url")
 
     from core.integrations.image_gen import _convert_fbx_to_glb as _cvt_fbx
     from core.integrations.image_gen import strip_mesh_from_glb as _strip_mesh
@@ -278,7 +279,7 @@ def _download_armature_animation(
     if armature_url:
         fbx_path: Path | None = None
         try:
-            resp = httpx.get(armature_url, timeout=_DOWNLOAD_TIMEOUT)
+            resp = httpx.get(armature_url, headers={"User-Agent": MESHY_USER_AGENT}, timeout=_DOWNLOAD_TIMEOUT)
             resp.raise_for_status()
             with tempfile.NamedTemporaryFile(
                 suffix=".fbx",
@@ -308,11 +309,11 @@ def _download_armature_animation(
         "Falling back to full GLB download + strip for %s",
         glb_path.name,
     )
-    glb_url = result.get("animation_glb_url")
+    glb_url = output.get("animation_glb_url")
     if not glb_url:
         logger.error("No animation URL available for %s", glb_path.name)
         return False
-    resp = httpx.get(glb_url, timeout=_DOWNLOAD_TIMEOUT)
+    resp = httpx.get(glb_url, headers={"User-Agent": MESHY_USER_AGENT}, timeout=_DOWNLOAD_TIMEOUT)
     resp.raise_for_status()
     glb_path.write_bytes(resp.content)
     if not _strip_mesh(glb_path):

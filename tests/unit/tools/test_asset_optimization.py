@@ -10,6 +10,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from core.integrations.image.constants import MESHY_USER_AGENT
+
 # ── _ensure_fbx2gltf ────────────────────────────────────────────
 
 
@@ -168,7 +170,7 @@ class TestDownloadArmatureAnimation:
 
         glb_path = tmp_path / "anim_idle.glb"
         task = {
-            "result": {
+            "output": {
                 "processed_armature_fbx_url": "https://example.com/armature.fbx",
                 "animation_glb_url": "https://example.com/full.glb",
             }
@@ -188,6 +190,7 @@ class TestDownloadArmatureAnimation:
                 # httpx.get called with armature URL
                 mock_get.assert_called_once_with(
                     "https://example.com/armature.fbx",
+                    headers={"User-Agent": MESHY_USER_AGENT},
                     timeout=mock_get.call_args.kwargs["timeout"],
                 )
                 # _convert_fbx_to_glb called
@@ -202,7 +205,7 @@ class TestDownloadArmatureAnimation:
 
         glb_path = tmp_path / "anim_idle.glb"
         task = {
-            "result": {
+            "output": {
                 "animation_glb_url": "https://example.com/full.glb",
             }
         }
@@ -231,7 +234,7 @@ class TestDownloadArmatureAnimation:
 
         glb_path = tmp_path / "anim_idle.glb"
         task = {
-            "result": {
+            "output": {
                 "processed_armature_fbx_url": "https://example.com/armature.fbx",
                 "animation_glb_url": "https://example.com/full.glb",
             }
@@ -266,7 +269,7 @@ class TestDownloadArmatureAnimation:
 
         glb_path = tmp_path / "anim_idle.glb"
         task = {
-            "result": {
+            "output": {
                 "processed_armature_fbx_url": "https://example.com/armature.fbx",
                 "animation_glb_url": "https://example.com/full.glb",
             }
@@ -302,7 +305,7 @@ class TestDownloadArmatureAnimation:
         """Should return False when neither armature nor GLB URL is available."""
         from core.integrations.image_gen import _download_armature_animation
 
-        task = {"result": {}}
+        task = {"output": None}
         result = _download_armature_animation(task, Path("/tmp/anim.glb"))
         assert result is False
 
@@ -312,7 +315,7 @@ class TestDownloadArmatureAnimation:
 
         glb_path = tmp_path / "anim_idle.glb"
         task = {
-            "result": {
+            "output": {
                 "processed_armature_fbx_url": "https://example.com/armature.fbx",
                 "animation_glb_url": "https://example.com/full.glb",
             }
@@ -376,7 +379,7 @@ class TestCreateAnimationTaskPostProcess:
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.raise_for_status = MagicMock()
-        mock_resp.json.return_value = {"result": "task-123"}
+        mock_resp.json.return_value = {"id": "task-123"}
 
         with patch("httpx.post", return_value=mock_resp) as mock_post:
             result = client.create_animation_task("rig-001", 42)
@@ -416,7 +419,7 @@ class TestCreateRiggingTaskFromGlb:
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.raise_for_status = MagicMock()
-        mock_resp.json.return_value = {"result": "rig-task-xyz"}
+        mock_resp.json.return_value = {"id": "rig-task-xyz"}
 
         with patch("httpx.post", return_value=mock_resp) as mock_post:
             task_id = client.create_rigging_task_from_glb(glb, height_meters=1.65)
@@ -445,7 +448,7 @@ class TestDownloadRiggingAnimations:
         """Should prefer armature-only URL over full model URL."""
         client = self._make_client()
         task = {
-            "result": {
+            "output": {
                 "basic_animations": {
                     "walking_glb_url": "https://example.com/walking_full.glb",
                     "walking_armature_glb_url": "https://example.com/walking_armature.glb",
@@ -471,7 +474,7 @@ class TestDownloadRiggingAnimations:
         """Should fall back to full GLB URL when armature URL is missing."""
         client = self._make_client()
         task = {
-            "result": {
+            "output": {
                 "basic_animations": {
                     "walking_glb_url": "https://example.com/walking_full.glb",
                     # No armature URLs
@@ -493,7 +496,7 @@ class TestDownloadRiggingAnimations:
     def test_empty_basic_animations(self):
         """Should handle empty basic_animations gracefully."""
         client = self._make_client()
-        task = {"result": {"basic_animations": {}}}
+        task = {"output": {"basic_animations": {}}}
         result = client.download_rigging_animations(task)
         assert result == {}
 

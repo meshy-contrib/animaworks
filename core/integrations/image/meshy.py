@@ -19,33 +19,46 @@ from core.integrations._base import logger
 from core.integrations.image.constants import (
     _DOWNLOAD_TIMEOUT,
     _HTTP_TIMEOUT,
-    MESHY_ANIMATION_TASK_TPL,
     MESHY_ANIMATION_URL,
     MESHY_IMAGE_TO_3D_URL,
-    MESHY_RIGGING_TASK_TPL,
     MESHY_RIGGING_URL,
     MESHY_TASK_URL_TPL,
+    MESHY_USER_AGENT,
 )
-from core.integrations.image.utils import _image_to_data_uri, _retry
+from core.integrations.image.utils import _image_to_data_uri
 
 
 class MeshyClient:
     """Meshy Image-to-3D API client."""
 
-    POLL_INTERVAL = 10.0  # seconds
+    POLL_INTERVAL = 5.0  # seconds
     POLL_TIMEOUT = 600.0  # seconds (10 min)
 
     def __init__(self) -> None:
         self._key = get_credential("meshy", "image_gen", env_var="MESHY_API_KEY")
+        self._poll_after: dict[str, float] = {}
 
     def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self._key}"}
+        return {"Authorization": f"Bearer {self._key}", "User-Agent": MESHY_USER_AGENT}
+
+    def _retry_after(self, response: httpx.Response) -> float:
+        value = response.headers.get("Retry-After", "")
+        return float(value) if value.isascii() and value.isdecimal() else self.POLL_INTERVAL
+
+    def _create_task(self, url: str, body: dict[str, Any]) -> str:
+        response = httpx.post(url, json=body, headers=self._headers(), timeout=_HTTP_TIMEOUT)
+        response.raise_for_status()
+        task = response.json()
+        task_id = task["id"]
+        if task.get("status") in ("PENDING", "IN_PROGRESS") or "Retry-After" in response.headers:
+            self._poll_after[task_id] = time.monotonic() + self._retry_after(response)
+        return task_id
 
     def create_task(
         self,
         image_bytes: bytes,
         *,
-        ai_model: str = "meshy-6",
+        ai_model: str = "latest",
         topology: str = "triangle",
         target_polycount: int = 30000,
         should_texture: bool = True,
@@ -62,32 +75,31 @@ class MeshyClient:
             "ai_model": ai_model,
             "topology": topology,
             "target_polycount": target_polycount,
+            "should_remesh": True,
             "should_texture": should_texture,
             "enable_pbr": enable_pbr,
         }
 
-        def _call() -> str:
-            resp = httpx.post(
-                MESHY_IMAGE_TO_3D_URL,
-                json=body,
-                headers=self._headers(),
-                timeout=_HTTP_TIMEOUT,
-            )
-            resp.raise_for_status()
-            return resp.json()["result"]
-
-        return _retry(_call, max_retries=1, delay=10.0)
+        if should_texture:
+            body["texture_model"] = "meshy-7"
+        return self._create_task(MESHY_IMAGE_TO_3D_URL, body)
 
     def poll_task(self, task_id: str) -> dict[str, Any]:
         """Poll until task completes.
 
         Returns:
-            Completed task dict with ``model_urls``.
+            Completed task dict with ``output``.
         """
         url = MESHY_TASK_URL_TPL.format(task_id=task_id)
-        deadline = time.monotonic() + self.POLL_TIMEOUT
+        now = time.monotonic()
+        deadline = now + self.POLL_TIMEOUT
+        poll_after = self._poll_after.pop(task_id, now)
 
-        while time.monotonic() < deadline:
+        while (now := time.monotonic()) < deadline:
+            if poll_after > now:
+                time.sleep(min(poll_after, deadline) - now)
+                if time.monotonic() >= deadline:
+                    break
             resp = httpx.get(url, headers=self._headers(), timeout=_HTTP_TIMEOUT)
             resp.raise_for_status()
             task = resp.json()
@@ -95,7 +107,7 @@ class MeshyClient:
             if status == "SUCCEEDED":
                 return task
             if status in ("FAILED", "CANCELED"):
-                err = task.get("task_error", {}).get("message", "unknown")
+                err = (task.get("task_error") or {}).get("message", "unknown")
                 raise RuntimeError(f"Meshy task {task_id} {status}: {err}")
             logger.debug(
                 "Meshy task %s: %s (%d%%)",
@@ -103,7 +115,7 @@ class MeshyClient:
                 status,
                 task.get("progress", 0),
             )
-            time.sleep(self.POLL_INTERVAL)
+            poll_after = time.monotonic() + self._retry_after(resp)
 
         raise TimeoutError(f"Meshy task {task_id} timed out after {self.POLL_TIMEOUT}s")
 
@@ -117,12 +129,12 @@ class MeshyClient:
         Returns:
             Raw model bytes.
         """
-        model_urls = task.get("model_urls", {})
+        model_urls = (task.get("output") or {}).get("model_urls") or {}
         url = model_urls.get(fmt)
         if not url:
             available = list(model_urls.keys())
             raise ValueError(f"Format '{fmt}' not available; got {available}")
-        resp = httpx.get(url, timeout=_DOWNLOAD_TIMEOUT)
+        resp = httpx.get(url, headers={"User-Agent": MESHY_USER_AGENT}, timeout=_DOWNLOAD_TIMEOUT)
         resp.raise_for_status()
         return resp.content
 
@@ -132,19 +144,7 @@ class MeshyClient:
         Returns:
             Rigging task ID.
         """
-        body = {"input_task_id": input_task_id}
-
-        def _call() -> str:
-            resp = httpx.post(
-                MESHY_RIGGING_URL,
-                json=body,
-                headers=self._headers(),
-                timeout=_HTTP_TIMEOUT,
-            )
-            resp.raise_for_status()
-            return resp.json()["result"]
-
-        return _retry(_call, max_retries=1, delay=10.0)
+        return self._create_task(MESHY_RIGGING_URL, {"input_task_id": input_task_id})
 
     def create_rigging_task_from_glb(
         self,
@@ -162,42 +162,7 @@ class MeshyClient:
             "height_meters": height_meters,
         }
 
-        def _call() -> str:
-            resp = httpx.post(
-                MESHY_RIGGING_URL,
-                json=body,
-                headers=self._headers(),
-                timeout=_HTTP_TIMEOUT,
-            )
-            resp.raise_for_status()
-            return resp.json()["result"]
-
-        return _retry(_call, max_retries=1, delay=10.0)
-
-    def poll_rigging_task(self, task_id: str) -> dict[str, Any]:
-        """Poll until a rigging task completes."""
-        url = MESHY_RIGGING_TASK_TPL.format(task_id=task_id)
-        deadline = time.monotonic() + self.POLL_TIMEOUT
-
-        while time.monotonic() < deadline:
-            resp = httpx.get(url, headers=self._headers(), timeout=_HTTP_TIMEOUT)
-            resp.raise_for_status()
-            task = resp.json()
-            status = task.get("status", "")
-            if status == "SUCCEEDED":
-                return task
-            if status in ("FAILED", "CANCELED"):
-                err = task.get("task_error", {}).get("message", "unknown")
-                raise RuntimeError(f"Meshy rigging {task_id} {status}: {err}")
-            logger.debug(
-                "Meshy rigging %s: %s (%d%%)",
-                task_id,
-                status,
-                task.get("progress", 0),
-            )
-            time.sleep(self.POLL_INTERVAL)
-
-        raise TimeoutError(f"Meshy rigging {task_id} timed out after {self.POLL_TIMEOUT}s")
+        return self._create_task(MESHY_RIGGING_URL, body)
 
     def download_rigged_model(self, task: dict[str, Any], fmt: str = "glb") -> bytes:
         """Download the rigged character model.
@@ -209,12 +174,12 @@ class MeshyClient:
         Returns:
             Raw model bytes.
         """
-        result = task.get("result", {})
+        output = task.get("output") or {}
         key = f"rigged_character_{fmt}_url"
-        url = result.get(key)
+        url = output.get(key)
         if not url:
             raise ValueError(f"Rigging result missing '{key}'")
-        resp = httpx.get(url, timeout=_DOWNLOAD_TIMEOUT)
+        resp = httpx.get(url, headers={"User-Agent": MESHY_USER_AGENT}, timeout=_DOWNLOAD_TIMEOUT)
         resp.raise_for_status()
         return resp.content
 
@@ -227,14 +192,13 @@ class MeshyClient:
         Returns:
             Dict mapping animation name to GLB bytes.
         """
-        result = task.get("result", {})
-        basic = result.get("basic_animations", {})
+        basic = (task.get("output") or {}).get("basic_animations") or {}
         animations: dict[str, bytes] = {}
         for name in ("walking", "running"):
             url = basic.get(f"{name}_armature_glb_url") or basic.get(f"{name}_glb_url")
             if url:
                 logger.debug("Downloading %s animation …", name)
-                resp = httpx.get(url, timeout=_DOWNLOAD_TIMEOUT)
+                resp = httpx.get(url, headers={"User-Agent": MESHY_USER_AGENT}, timeout=_DOWNLOAD_TIMEOUT)
                 resp.raise_for_status()
                 animations[name] = resp.content
         return animations
@@ -255,42 +219,7 @@ class MeshyClient:
             "post_process": {"operation_type": "extract_armature"},
         }
 
-        def _call() -> str:
-            resp = httpx.post(
-                MESHY_ANIMATION_URL,
-                json=body,
-                headers=self._headers(),
-                timeout=_HTTP_TIMEOUT,
-            )
-            resp.raise_for_status()
-            return resp.json()["result"]
-
-        return _retry(_call, max_retries=1, delay=10.0)
-
-    def poll_animation_task(self, task_id: str) -> dict[str, Any]:
-        """Poll until an animation task completes."""
-        url = MESHY_ANIMATION_TASK_TPL.format(task_id=task_id)
-        deadline = time.monotonic() + self.POLL_TIMEOUT
-
-        while time.monotonic() < deadline:
-            resp = httpx.get(url, headers=self._headers(), timeout=_HTTP_TIMEOUT)
-            resp.raise_for_status()
-            task = resp.json()
-            status = task.get("status", "")
-            if status == "SUCCEEDED":
-                return task
-            if status in ("FAILED", "CANCELED"):
-                err = task.get("task_error", {}).get("message", "unknown")
-                raise RuntimeError(f"Meshy animation {task_id} {status}: {err}")
-            logger.debug(
-                "Meshy animation %s: %s (%d%%)",
-                task_id,
-                status,
-                task.get("progress", 0),
-            )
-            time.sleep(self.POLL_INTERVAL)
-
-        raise TimeoutError(f"Meshy animation {task_id} timed out after {self.POLL_TIMEOUT}s")
+        return self._create_task(MESHY_ANIMATION_URL, body)
 
     def download_animation(self, task: dict[str, Any], fmt: str = "glb") -> bytes:
         """Download generated animation file.
@@ -302,10 +231,10 @@ class MeshyClient:
         Returns:
             Raw animation bytes.
         """
-        result = task.get("result", {})
-        url = result.get(f"animation_{fmt}_url")
+        output = task.get("output") or {}
+        url = output.get(f"animation_{fmt}_url")
         if not url:
             raise ValueError(f"Animation result missing 'animation_{fmt}_url'")
-        resp = httpx.get(url, timeout=_DOWNLOAD_TIMEOUT)
+        resp = httpx.get(url, headers={"User-Agent": MESHY_USER_AGENT}, timeout=_DOWNLOAD_TIMEOUT)
         resp.raise_for_status()
         return resp.content

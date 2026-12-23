@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import logging
 import zipfile
 from pathlib import Path
@@ -17,6 +18,8 @@ import pytest
 
 from core.integrations._base import ToolConfigError
 from core.integrations._image_pipeline import _append_image_error
+from core.integrations.image import meshy
+from core.integrations.image.constants import MESHY_USER_AGENT
 from core.integrations.image_gen import (
     FluxKontextClient,
     ImageGenPipeline,
@@ -258,24 +261,125 @@ class TestMeshyClient:
         client = MeshyClient()
         headers = client._headers()
         assert headers["Authorization"] == "Bearer test-meshy-key"
+        assert headers["User-Agent"] == MESHY_USER_AGENT
+        assert headers["User-Agent"].startswith("animaworks/")
 
     def test_download_model_missing_format(self):
         client = MeshyClient()
-        task = {"model_urls": {"glb": "http://test/model.glb"}}
+        task = {"output": {"model_urls": {"glb": "http://test/model.glb"}}}
         with pytest.raises(ValueError, match="Format 'fbx' not available"):
             client.download_model(task, fmt="fbx")
 
     def test_download_rigged_model_missing_key(self):
         client = MeshyClient()
-        task = {"result": {}}
+        task = {"output": None}
         with pytest.raises(ValueError, match="missing"):
             client.download_rigged_model(task, fmt="glb")
 
     def test_download_animation_missing_key(self):
         client = MeshyClient()
-        task = {"result": {}}
+        task = {"output": {}}
         with pytest.raises(ValueError, match="missing"):
             client.download_animation(task, fmt="glb")
+
+    def test_v2_image_rig_animation(self):
+        base = "https://api.meshy.ai/openapi/v2"
+        assets = "https://assets.example"
+        responses = [
+            {"id": "image", "status": "PENDING"},
+            {"id": "rig", "status": "PENDING"},
+            {"id": "animation", "status": "PENDING"},
+        ]
+        outputs = {
+            "image": {"model_urls": {"glb": f"{assets}/model.glb"}},
+            "rig": {
+                "rigged_character_glb_url": f"{assets}/rig.glb",
+                "basic_animations": {"walking_armature_glb_url": f"{assets}/walk.glb"},
+            },
+            "animation": {"animation_glb_url": f"{assets}/animation.glb"},
+        }
+        requests = []
+        polls = []
+
+        def handle(request):
+            assert request.headers["User-Agent"] == MESHY_USER_AGENT
+            url = str(request.url)
+            if url.startswith(assets):
+                assert "Authorization" not in request.headers
+                return httpx.Response(200, content=request.url.path.encode())
+            assert request.headers["Authorization"] == "Bearer test-meshy-key"
+            if request.method == "POST":
+                requests.append((url, json.loads(request.content)))
+                task = responses.pop(0)
+                headers = {} if task["id"] == "rig" else {"Retry-After": "2"}
+                return httpx.Response(202, json=task, headers=headers)
+            assert url.startswith(f"{base}/tasks/")
+            task_id = request.url.path.split("/")[-1]
+            polls.append(task_id)
+            if task_id == "image" and polls.count("image") == 1:
+                return httpx.Response(200, json={"status": "IN_PROGRESS"}, headers={"Retry-After": "3"})
+            return httpx.Response(200, json={"status": "SUCCEEDED", "output": outputs[task_id]})
+
+        client = MeshyClient()
+        with (
+            httpx.Client(transport=httpx.MockTransport(handle)) as transport,
+            patch.object(meshy.httpx, "get", transport.get),
+            patch.object(meshy.httpx, "post", transport.post),
+            patch.object(meshy.time, "monotonic", return_value=0),
+            patch.object(meshy.time, "sleep") as sleep,
+        ):
+            image_id = client.create_task(b"image")
+            assert client.download_model(client.poll_task(image_id)) == b"/model.glb"
+            rig_id = client.create_rigging_task(image_id)
+            rig = client.poll_task(rig_id)
+            assert client.download_rigged_model(rig) == b"/rig.glb"
+            assert client.download_rigging_animations(rig) == {"walking": b"/walk.glb"}
+            animation_id = client.create_animation_task(rig_id, 28)
+            assert client.download_animation(client.poll_task(animation_id)) == b"/animation.glb"
+
+        assert polls == ["image", "image", "rig", "animation"]
+        assert [entry.args[0] for entry in sleep.call_args_list] == [2, 3, 5, 2]
+        assert requests == [
+            (
+                f"{base}/image-to-3d",
+                {
+                    "image_url": "data:image/png;base64,aW1hZ2U=",
+                    "ai_model": "latest",
+                    "topology": "triangle",
+                    "target_polycount": 30000,
+                    "should_remesh": True,
+                    "should_texture": True,
+                    "enable_pbr": False,
+                    "texture_model": "meshy-7",
+                },
+            ),
+            (f"{base}/rigging", {"input_task_id": "image"}),
+            (
+                f"{base}/animations",
+                {"rig_task_id": "rig", "action_id": 28, "post_process": {"operation_type": "extract_armature"}},
+            ),
+        ]
+
+    @pytest.mark.parametrize(
+        ("status", "error", "message"),
+        [
+            ("FAILED", {"message": "Invalid mesh"}, "FAILED: Invalid mesh"),
+            ("CANCELED", None, "CANCELED: unknown"),
+        ],
+    )
+    def test_v2_terminal_error(self, status, error, message):
+        request = httpx.Request("GET", "https://api.meshy.ai/openapi/v2/tasks/task-id")
+        response = httpx.Response(200, json={"status": status, "task_error": error}, request=request)
+        with patch.object(meshy.httpx, "get", return_value=response), pytest.raises(RuntimeError, match=message):
+            MeshyClient().poll_task("task-id")
+
+    def test_v2_untextured_request(self):
+        request = httpx.Request("POST", "https://api.meshy.ai/openapi/v2/image-to-3d")
+        response = httpx.Response(200, json={"id": "image"}, request=request)
+        with patch.object(meshy.httpx, "post", return_value=response) as post:
+            assert MeshyClient().create_task(b"image", should_texture=False) == "image"
+        assert not post.call_args.kwargs["json"]["should_texture"]
+        assert "texture_model" not in post.call_args.kwargs["json"]
 
 
 # ── PipelineResult ────────────────────────────────────────────────
